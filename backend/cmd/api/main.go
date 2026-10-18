@@ -12,6 +12,7 @@ import (
 
 	"pagemates/backend/internal/infrastructure/config"
 	httpserver "pagemates/backend/internal/infrastructure/http"
+	"pagemates/backend/internal/infrastructure/persistence"
 )
 
 func main() {
@@ -29,6 +30,16 @@ func run(logger *slog.Logger) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	db, err := persistence.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	pool, err := db.DB()
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	logger.Info("PostgreSQL connection established")
 	server := httpserver.NewServer(cfg.HTTPAddr)
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {

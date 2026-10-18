@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 )
 
 type Config struct {
 	HTTPAddr        string
 	ShutdownTimeout time.Duration
+	DatabaseURL     string
 }
 
 func Load() (Config, error) {
@@ -27,5 +29,18 @@ func Load() (Config, error) {
 		}
 		cfg.ShutdownTimeout = duration
 	}
+	var err error
+	cfg.DatabaseURL, err = LoadDatabaseURL()
+	if err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+func LoadDatabaseURL() (string, error) {
+	value := os.Getenv("DATABASE_URL")
+	if strings.TrimSpace(value) == "" {
+		return "", fmt.Errorf("DATABASE_URL is required")
+	}
+	return value, nil
 }
