@@ -1,0 +1,8 @@
+package: generated
+output: internal/infrastructure/http/generated/api.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+output-options:
+  resolve-type-name-collisions: true

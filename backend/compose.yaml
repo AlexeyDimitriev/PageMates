@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:16.16-bookworm
+    environment:
+      POSTGRES_DB: pagemates
+      POSTGRES_USER: pagemates
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pagemates_dev}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pagemates -d pagemates"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres_data:
