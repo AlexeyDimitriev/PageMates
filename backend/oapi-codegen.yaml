@@ -6,3 +6,5 @@ generate:
   strict-server: true
 output-options:
   resolve-type-name-collisions: true
+  include-operation-ids:
+    - register

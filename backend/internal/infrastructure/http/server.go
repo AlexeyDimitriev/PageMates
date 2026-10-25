@@ -1,23 +1,41 @@
 package httpserver
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
+
+	"pagemates/backend/internal/application"
+	"pagemates/backend/internal/infrastructure/http/generated"
+	"pagemates/backend/internal/infrastructure/http/handlers"
 )
 
-func NewHandler() http.Handler {
+func NewHandler(register *application.RegisterUser, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
 	})
-	return mux
+	strict := generated.NewStrictHandlerWithOptions(handlers.NewRegistration(register), nil, generated.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			handlers.WriteError(w, http.StatusUnprocessableEntity, handlers.NewError(generated.VALIDATIONFAILED, "Проверьте поля запроса."))
+		},
+		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			logger.Error("registration failed", "error", err)
+			handlers.WriteError(w, http.StatusInternalServerError, handlers.NewError(generated.INTERNALERROR, "Не удалось выполнить запрос."))
+		},
+	})
+	return generated.HandlerWithOptions(strict, generated.StdHTTPServerOptions{
+		BaseURL:     "/api/v1",
+		BaseRouter:  mux,
+		Middlewares: []generated.MiddlewareFunc{handlers.ValidateRegistrationBody},
+	})
 }
 
-func NewServer(addr string) *http.Server {
+func NewServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
-		Handler:           NewHandler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

@@ -10,9 +10,11 @@ import (
 	"os/signal"
 	"syscall"
 
+	"pagemates/backend/internal/application"
 	"pagemates/backend/internal/infrastructure/config"
 	httpserver "pagemates/backend/internal/infrastructure/http"
 	"pagemates/backend/internal/infrastructure/persistence"
+	"pagemates/backend/internal/infrastructure/security"
 )
 
 func main() {
@@ -40,7 +42,9 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 	logger.Info("PostgreSQL connection established")
-	server := httpserver.NewServer(cfg.HTTPAddr)
+	users := persistence.NewUserRepository(db)
+	register := application.NewRegisterUser(users, security.Argon2Hasher{})
+	server := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(register, logger))
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
 		return err

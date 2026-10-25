@@ -3,65 +3,25 @@
 package persistence_test
 
 import (
-	"context"
 	"errors"
-	"net/url"
-	"os"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"pagemates/backend/internal/infrastructure/persistence"
+	"pagemates/backend/internal/testutil"
 	"pagemates/backend/migrations"
 )
 
 func TestUserMigration(t *testing.T) {
-	databaseURL := os.Getenv("TEST_DATABASE_URL")
-	if databaseURL == "" {
-		t.Fatal("TEST_DATABASE_URL is required for integration tests")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	admin, err := persistence.Open(ctx, databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	adminPool, err := admin.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = adminPool.Close() })
-	schema := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	if err := admin.WithContext(ctx).Exec("CREATE SCHEMA " + schema).Error; err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-		if err := admin.WithContext(cleanupCtx).Exec("DROP SCHEMA " + schema + " CASCADE").Error; err != nil {
-			t.Error(err)
-		}
-	})
-	u, err := url.Parse(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	query := u.Query()
-	query.Set("search_path", schema)
-	u.RawQuery = query.Encode()
-	db, err := persistence.Open(ctx, u.String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	ctx := t.Context()
+	db := testutil.NewPostgres(t)
 	pool, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = pool.Close() })
 	provider, err := migrations.NewProvider(pool)
 	if err != nil {
 		t.Fatal(err)
