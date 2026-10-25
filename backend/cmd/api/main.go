@@ -13,6 +13,7 @@ import (
 	"pagemates/backend/internal/application"
 	"pagemates/backend/internal/infrastructure/config"
 	httpserver "pagemates/backend/internal/infrastructure/http"
+	"pagemates/backend/internal/infrastructure/http/handlers"
 	"pagemates/backend/internal/infrastructure/persistence"
 	"pagemates/backend/internal/infrastructure/security"
 )
@@ -43,8 +44,17 @@ func run(logger *slog.Logger) error {
 	defer pool.Close()
 	logger.Info("PostgreSQL connection established")
 	users := persistence.NewUserRepository(db)
-	register := application.NewRegisterUser(users, security.Argon2Hasher{})
-	server := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(register, logger))
+	passwords := security.Argon2Hasher{}
+	tokens, err := security.NewTokens(cfg.AuthSecret, cfg.AuthTokenTTL)
+	if err != nil {
+		return err
+	}
+	api := handlers.NewAPI(
+		application.NewRegisterUser(users, passwords),
+		application.NewLoginUser(users, passwords, tokens),
+		application.NewProfile(users),
+	)
+	server := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(api, tokens, logger))
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
 		return err

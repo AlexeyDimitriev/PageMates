@@ -4,22 +4,12 @@ import (
 	"context"
 	"errors"
 
-	"github.com/google/uuid"
-
 	"pagemates/backend/internal/application"
 	"pagemates/backend/internal/domain"
 	"pagemates/backend/internal/infrastructure/http/generated"
 )
 
-type Registration struct{ register *application.RegisterUser }
-
-var _ generated.StrictServerInterface = (*Registration)(nil)
-
-func NewRegistration(register *application.RegisterUser) *Registration {
-	return &Registration{register: register}
-}
-
-func (h *Registration) Register(ctx context.Context, request generated.RegisterRequestObject) (generated.RegisterResponseObject, error) {
+func (h *API) Register(ctx context.Context, request generated.RegisterRequestObject) (generated.RegisterResponseObject, error) {
 	if request.Body == nil || request.Body.Password == nil {
 		return generated.Register422JSONResponse{ValidationErrorJSONResponse: generated.ValidationErrorJSONResponse(
 			NewError(generated.VALIDATIONFAILED, "Не заполнены обязательные поля."),
@@ -55,22 +45,13 @@ func (h *Registration) Register(ctx context.Context, request generated.RegisterR
 			return nil, err
 		}
 	}
-	id, err := uuid.Parse(user.ID)
+	profile, err := profileResponse(user)
 	if err != nil {
 		return nil, err
 	}
 	location := "/api/v1/me"
 	return generated.Register201JSONResponse{
 		Headers: generated.Register201ResponseHeaders{Location: &location},
-		Body: generated.SelfProfile{
-			Id:           id,
-			Login:        user.Login,
-			DisplayName:  user.DisplayName,
-			AvatarUrl:    user.AvatarURL,
-			Bio:          user.Bio,
-			PremiumUntil: user.PremiumUntil,
-			CreatedAt:    user.CreatedAt.UTC(),
-			UpdatedAt:    user.UpdatedAt.UTC(),
-		},
+		Body:    profile,
 	}, nil
 }

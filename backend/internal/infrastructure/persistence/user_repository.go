@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"pagemates/backend/internal/domain"
 )
@@ -31,6 +32,62 @@ func (r *UserRepository) Create(ctx context.Context, user domain.User) (domain.U
 		}
 		return domain.User{}, fmt.Errorf("create user: %w", err)
 	}
+	return userDomain(row), nil
+}
+
+func (r *UserRepository) FindByLogin(ctx context.Context, login string) (domain.User, error) {
+	var row User
+	if err := r.db.WithContext(ctx).Where("login = ?", login).First(&row).Error; err != nil {
+		return domain.User{}, userDatabaseError(err)
+	}
+	return userDomain(row), nil
+}
+
+func (r *UserRepository) FindByID(ctx context.Context, id string) (domain.User, error) {
+	var row User
+	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&row).Error; err != nil {
+		return domain.User{}, userDatabaseError(err)
+	}
+	return userDomain(row), nil
+}
+
+func (r *UserRepository) UpdateProfile(ctx context.Context, id string, changes domain.ProfileChanges) (domain.User, error) {
+	updates := make(map[string]any)
+	if changes.DisplayName != nil {
+		updates["display_name"] = *changes.DisplayName
+	}
+	if changes.Bio != nil {
+		updates["bio"] = *changes.Bio
+	}
+	if changes.AvatarSet {
+		updates["avatar_url"] = nil
+		if changes.AvatarURL != nil {
+			updates["avatar_url"] = *changes.AvatarURL
+		}
+	}
+	var row User
+	result := r.db.WithContext(ctx).Model(&row).Where("id = ?", id).Clauses(clause.Returning{}).Updates(updates)
+	if result.Error != nil {
+		return domain.User{}, userDatabaseError(result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	return userDomain(row), nil
+}
+
+func userDatabaseError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.ErrUserNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return fmt.Errorf("user query: PostgreSQL error %s", pgErr.Code)
+	}
+	return fmt.Errorf("user query: %w", err)
+}
+
+func userDomain(row User) domain.User {
 	return domain.User{
 		ID:           row.ID.String(),
 		Login:        row.Login,
@@ -41,5 +98,5 @@ func (r *UserRepository) Create(ctx context.Context, user domain.User) (domain.U
 		PremiumUntil: row.PremiumUntil,
 		CreatedAt:    row.CreatedAt.UTC(),
 		UpdatedAt:    row.UpdatedAt.UTC(),
-	}, nil
+	}
 }

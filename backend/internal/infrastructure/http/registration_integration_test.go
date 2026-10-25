@@ -18,6 +18,7 @@ import (
 	"pagemates/backend/internal/application"
 	httpserver "pagemates/backend/internal/infrastructure/http"
 	"pagemates/backend/internal/infrastructure/http/generated"
+	"pagemates/backend/internal/infrastructure/http/handlers"
 	"pagemates/backend/internal/infrastructure/persistence"
 	"pagemates/backend/internal/infrastructure/security"
 	"pagemates/backend/internal/testutil"
@@ -42,7 +43,7 @@ func TestRegisterUser(t *testing.T) {
 	if err := json.Unmarshal(body, &profile); err != nil {
 		t.Fatal(err)
 	}
-	if profile.Login != "anna" || profile.DisplayName != "Анна" || profile.PremiumUntil != nil {
+	if profile.Login != "anna" || profile.DisplayName != "Анна" || !profile.PremiumUntil.IsNull() {
 		t.Fatalf("unexpected profile: %s", body)
 	}
 	if strings.Contains(string(body), "password") {
@@ -142,9 +143,15 @@ func newRegistrationServer(t *testing.T) (*httptest.Server, *gorm.DB) {
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	register := application.NewRegisterUser(persistence.NewUserRepository(db), security.Argon2Hasher{})
+	users := persistence.NewUserRepository(db)
+	passwords := security.Argon2Hasher{}
+	tokens, err := security.NewTokens(testAuthSecret, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := handlers.NewAPI(application.NewRegisterUser(users, passwords), application.NewLoginUser(users, passwords, tokens), application.NewProfile(users))
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server := httptest.NewServer(httpserver.NewHandler(register, logger))
+	server := httptest.NewServer(httpserver.NewHandler(api, tokens, logger))
 	server.Client().Timeout = 10 * time.Second
 	t.Cleanup(server.Close)
 	return server, db

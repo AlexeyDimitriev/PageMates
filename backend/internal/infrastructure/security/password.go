@@ -13,3 +13,11 @@ func (Argon2Hasher) Hash(password string) (string, error) {
 		KeyLength:   32,
 	})
 }
+
+func (h Argon2Hasher) Verify(password, hash string) (bool, error) {
+	if hash == "" {
+		_, err := h.Hash(password)
+		return false, err
+	}
+	return argon2id.ComparePasswordAndHash(password, hash)
+}

@@ -13,3 +13,10 @@ type User struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
+
+type ProfileChanges struct {
+	DisplayName *string
+	Bio         *string
+	AvatarURL   *string
+	AvatarSet   bool
+}

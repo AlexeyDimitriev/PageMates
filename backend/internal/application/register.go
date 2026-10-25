@@ -26,7 +26,7 @@ type ValidationError struct {
 	Fields []FieldViolation
 }
 
-func (e *ValidationError) Error() string { return "invalid registration data" }
+func (e *ValidationError) Error() string { return "invalid input" }
 
 type RegisterInput struct {
 	Login       string
