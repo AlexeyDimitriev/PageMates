@@ -1,0 +1,91 @@
+package handlers
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"sort"
+	"unicode/utf8"
+
+	"pagemates/backend/internal/infrastructure/http/generated"
+)
+
+type bodyField struct {
+	required bool
+	nullable bool
+	integer  bool
+}
+
+func ValidateRequestBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rules map[string]bodyField
+		switch r.Method + " " + r.URL.Path {
+		case "POST /api/v1/auth/register":
+			rules = map[string]bodyField{"login": {required: true}, "password": {required: true}, "display_name": {required: true}, "age": {required: true, integer: true}}
+		case "POST /api/v1/auth/login":
+			rules = map[string]bodyField{"login": {required: true}, "password": {required: true}}
+		case "PATCH /api/v1/me":
+			rules = map[string]bodyField{"display_name": {}, "bio": {}, "avatar_url": {nullable: true}}
+		default:
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64*1024))
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, NewError(generated.INVALIDARGUMENT, "Не удалось прочитать тело запроса или превышен лимит 64 КиБ."))
+			return
+		}
+		if !utf8.Valid(body) || !json.Valid(body) {
+			WriteError(w, http.StatusBadRequest, NewError(generated.INVALIDJSON, "Некорректный JSON."))
+			return
+		}
+		var object map[string]json.RawMessage
+		if err := json.Unmarshal(body, &object); err != nil || object == nil {
+			WriteError(w, http.StatusUnprocessableEntity, NewError(generated.VALIDATIONFAILED, "Тело запроса должно быть объектом JSON."))
+			return
+		}
+		var fields []generated.FieldError
+		for name, rule := range rules {
+			value, ok := object[name]
+			if !ok {
+				if rule.required {
+					fields = append(fields, generated.FieldError{Field: "body." + name, Message: "Обязательное поле."})
+				}
+				continue
+			}
+			if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				if !rule.nullable {
+					fields = append(fields, generated.FieldError{Field: "body." + name, Message: "Значение null недопустимо."})
+				}
+				continue
+			}
+			if rule.integer {
+				var age int
+				if err := json.Unmarshal(value, &age); err != nil {
+					fields = append(fields, generated.FieldError{Field: "body.age", Message: "Ожидается целое число."})
+				}
+			} else {
+				var text string
+				if err := json.Unmarshal(value, &text); err != nil {
+					fields = append(fields, generated.FieldError{Field: "body." + name, Message: "Ожидается строка."})
+				}
+			}
+		}
+		for name := range object {
+			if _, ok := rules[name]; !ok {
+				fields = append(fields, generated.FieldError{Field: "body." + name, Message: "Неизвестное поле."})
+			}
+		}
+		if r.Method == http.MethodPatch && len(object) == 0 {
+			fields = append(fields, generated.FieldError{Field: "body", Message: "Укажите хотя бы одно поле профиля."})
+		}
+		if len(fields) > 0 {
+			sort.Slice(fields, func(i, j int) bool { return fields[i].Field < fields[j].Field })
+			WriteError(w, http.StatusUnprocessableEntity, NewError(generated.VALIDATIONFAILED, "Проверьте поля запроса.", fields...))
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		next.ServeHTTP(w, r)
+	})
+}
