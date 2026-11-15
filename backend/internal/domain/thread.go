@@ -24,3 +24,10 @@ type Thread struct {
 func (t Thread) SpoilerLevel() float64 {
 	return float64(t.RequiredPages) * 100 / float64(t.TotalPages)
 }
+
+func (t Thread) CanRead(progress float64) bool {
+	if progress == 100 {
+		return true
+	}
+	return float64(t.RequiredPages)*100 <= max(0, progress-5)*float64(t.TotalPages)
+}

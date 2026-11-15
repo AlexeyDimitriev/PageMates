@@ -1224,6 +1224,7 @@ components:
         без спойлеров, равенство total_pages — обсуждение всей книги. Связь полей проверяется сервером.
     ReadingProgress:
       type: number
+      format: double
       minimum: 0
       maximum: 100
       description: Процент прочитанного в экземпляре книги читателя. Передаётся клиентом, не сохраняется на сервере.

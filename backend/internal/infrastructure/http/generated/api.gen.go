@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -196,6 +197,9 @@ type Profile struct {
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
+// ReadingProgress Процент прочитанного в экземпляре книги читателя. Передаётся клиентом, не сохраняется на сервере. Достоверность прочтения не проверяется.
+type ReadingProgress = float64
+
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {
 	// Age Возраст в полных годах. Значение младше 18 отклоняется с AGE_RESTRICTED. Возраст проверяется при регистрации и не сохраняется.
@@ -230,6 +234,9 @@ type SelfProfile struct {
 	// UpdatedAt Метка времени RFC 3339 с часовым поясом; сервер возвращает UTC.
 	UpdatedAt Timestamp `json:"updated_at"`
 }
+
+// SpoilerProtection Включает правило защиты от спойлеров, описанное во введении к API. Настройка действует только для текущего запроса.
+type SpoilerProtection = bool
 
 // Thread defines model for Thread.
 type Thread struct {
@@ -309,6 +316,15 @@ type UserSummary struct {
 	Id          Id                           `json:"id"`
 }
 
+// ReadingProgressParameter Процент прочитанного в экземпляре книги читателя. Передаётся клиентом, не сохраняется на сервере. Достоверность прочтения не проверяется.
+type ReadingProgressParameter = ReadingProgress
+
+// SpoilerProtectionParameter Включает правило защиты от спойлеров, описанное во введении к API. Настройка действует только для текущего запроса.
+type SpoilerProtectionParameter = SpoilerProtection
+
+// ThreadId defines model for ThreadId.
+type ThreadId = Id
+
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
 
@@ -321,14 +337,28 @@ type InvalidCredentials = Error
 // LoginTaken defines model for LoginTaken.
 type LoginTaken = Error
 
+// NotFound defines model for NotFound.
+type NotFound = Error
+
 // PremiumRequired defines model for PremiumRequired.
 type PremiumRequired = Error
+
+// SpoilerBlocked defines model for SpoilerBlocked.
+type SpoilerBlocked = Error
 
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = Error
 
 // ValidationError defines model for ValidationError.
 type ValidationError = Error
+
+// GetThreadParams defines parameters for GetThread.
+type GetThreadParams struct {
+	SpoilerProtection *SpoilerProtectionParameter `form:"spoiler_protection,omitempty" json:"spoiler_protection,omitempty"`
+
+	// ReadingProgress Прогресс по книге текущего треда. При отсутствии используется 0. При выключенной защите не влияет на доступ, но проверяется диапазон.
+	ReadingProgress *ReadingProgressParameter `form:"reading_progress,omitempty" json:"reading_progress,omitempty"`
+}
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -359,6 +389,9 @@ type ServerInterface interface {
 	// CreateThread Создать обсуждение
 	// (POST /threads)
 	CreateThread(w http.ResponseWriter, r *http.Request)
+	// GetThread Получить обсуждение
+	// (GET /threads/{thread_id})
+	GetThread(w http.ResponseWriter, r *http.Request, threadId ThreadId, params GetThreadParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -431,6 +464,61 @@ func (siw *ServerInterfaceWrapper) CreateThread(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateThread(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetThread operation middleware
+func (siw *ServerInterfaceWrapper) GetThread(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "thread_id" -------------
+	var threadId ThreadId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "thread_id", r.PathValue("thread_id"), &threadId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "thread_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetThreadParams
+
+	// ------------- Optional query parameter "spoiler_protection" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "spoiler_protection", r.URL.Query(), &params.SpoilerProtection, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "spoiler_protection"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spoiler_protection", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "reading_progress" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "reading_progress", r.URL.Query(), &params.ReadingProgress, runtime.BindQueryParameterOptions{Type: "number", Format: "double"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "reading_progress"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "reading_progress", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetThread(w, r, threadId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -565,6 +653,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/me", wrapper.UpdateMe)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/threads", wrapper.CreateThread)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/threads/{thread_id}", wrapper.GetThread)
 
 	return m
 }
@@ -577,7 +666,11 @@ type InvalidCredentialsJSONResponse Error
 
 type LoginTakenJSONResponse Error
 
+type NotFoundJSONResponse Error
+
 type PremiumRequiredJSONResponse Error
+
+type SpoilerBlockedJSONResponse Error
 
 type UnauthorizedResponseHeaders struct {
 	WWWAuthenticate *string
@@ -1008,6 +1101,102 @@ func (response CreateThread500JSONResponse) VisitCreateThreadResponse(w http.Res
 	return err
 }
 
+type GetThreadRequestObject struct {
+	ThreadId ThreadId `json:"thread_id"`
+	Params   GetThreadParams
+}
+
+type GetThreadResponseObject interface {
+	VisitGetThreadResponse(w http.ResponseWriter) error
+}
+
+type GetThread200JSONResponse Thread
+
+func (response GetThread200JSONResponse) VisitGetThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetThread400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetThread400JSONResponse) VisitGetThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetThread401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetThread401JSONResponse) VisitGetThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetThread403JSONResponse struct{ SpoilerBlockedJSONResponse }
+
+func (response GetThread403JSONResponse) VisitGetThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetThread404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetThread404JSONResponse) VisitGetThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetThread500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response GetThread500JSONResponse) VisitGetThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// Login Войти
@@ -1025,6 +1214,9 @@ type StrictServerInterface interface {
 	// CreateThread Создать обсуждение
 	// (POST /threads)
 	CreateThread(ctx context.Context, request CreateThreadRequestObject) (CreateThreadResponseObject, error)
+	// GetThread Получить обсуждение
+	// (GET /threads/{thread_id})
+	GetThread(ctx context.Context, request GetThreadRequestObject) (GetThreadResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -1207,6 +1399,33 @@ func (sh *strictHandler) CreateThread(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateThreadResponseObject); ok {
 		if err := validResponse.VisitCreateThreadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetThread operation middleware
+func (sh *strictHandler) GetThread(w http.ResponseWriter, r *http.Request, threadId ThreadId, params GetThreadParams) {
+	var request GetThreadRequestObject
+
+	request.ThreadId = threadId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetThread(ctx, request.(GetThreadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetThread")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetThreadResponseObject); ok {
+		if err := validResponse.VisitGetThreadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

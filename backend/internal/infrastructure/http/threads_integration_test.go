@@ -125,3 +125,79 @@ func TestCreateThreadValidation(t *testing.T) {
 }
 
 func timePointer(value time.Time) *time.Time { return &value }
+
+func TestGetThread(t *testing.T) {
+	server, db := newRegistrationServer(t)
+	createAccount(t, server, "author")
+	createAccount(t, server, "reader")
+	token := loginAccount(t, server, "reader").AccessToken
+	var author persistence.User
+	if err := db.First(&author, "login = ?", "author").Error; err != nil {
+		t.Fatal(err)
+	}
+	thread := persistence.Thread{AuthorID: author.ID, BookTitle: "Book", BookAuthor: "Writer", Title: "Secret title", Body: "Secret body", TotalPages: 500, RequiredPages: 300}
+	if err := db.Create(&thread).Error; err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/threads/" + thread.ID.String()
+	for _, tc := range []struct {
+		query  string
+		status int
+	}{
+		{"", 403}, {"?reading_progress=60", 403}, {"?reading_progress=64.999999", 403},
+		{"?reading_progress=65", 200}, {"?reading_progress=100", 200}, {"?spoiler_protection=false", 200},
+		{"?reading_progress=-1", 400}, {"?reading_progress=101&spoiler_protection=false", 400},
+		{"?reading_progress=NaN", 400}, {"?reading_progress=Inf", 400}, {"?reading_progress=abc", 400},
+		{"?spoiler_protection=abc", 400},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			response, body := requestJSON(t, server, "GET", path+tc.query, token, "")
+			if response.StatusCode != tc.status {
+				t.Fatalf("get thread: %d %s", response.StatusCode, body)
+			}
+			if tc.status == 200 {
+				var result generated.Thread
+				if err := json.Unmarshal(body, &result); err != nil {
+					t.Fatal(err)
+				}
+				if result.Id != thread.ID || result.Author.Id != author.ID || result.Body != thread.Body || result.TotalPages != 500 || result.RequiredPages != 300 {
+					t.Fatalf("unexpected thread: %s", body)
+				}
+			} else {
+				var failure generated.Error
+				if err := json.Unmarshal(body, &failure); err != nil {
+					t.Fatal(err)
+				}
+				if tc.status == 403 && failure.Code != generated.SPOILERBLOCKED {
+					t.Fatalf("unexpected error: %s", body)
+				}
+				if tc.status == 400 && failure.Code != generated.INVALIDARGUMENT {
+					t.Fatalf("unexpected error: %s", body)
+				}
+				if strings.Contains(string(body), thread.Title) || strings.Contains(string(body), thread.Body) {
+					t.Fatalf("spoiler leaked: %s", body)
+				}
+			}
+		})
+	}
+	response, body := requestJSON(t, server, "GET", path, "", "")
+	if response.StatusCode != 401 {
+		t.Fatalf("anonymous request: %d %s", response.StatusCode, body)
+	}
+	for _, tc := range []struct {
+		id     string
+		status int
+	}{{"not-a-uuid", 400}, {"00000000-0000-4000-8000-000000000001", 404}} {
+		response, body := requestJSON(t, server, "GET", "/api/v1/threads/"+tc.id, token, "")
+		if response.StatusCode != tc.status {
+			t.Fatalf("invalid or missing thread: %d %s", response.StatusCode, body)
+		}
+	}
+	if err := db.Where("login = ?", "reader").Delete(&persistence.User{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	response, body = requestJSON(t, server, "GET", path+"?reading_progress=100", token, "")
+	if response.StatusCode != 401 {
+		t.Fatalf("deleted reader: %d %s", response.StatusCode, body)
+	}
+}

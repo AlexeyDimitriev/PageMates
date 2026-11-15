@@ -13,3 +13,4 @@ output-options:
     - getMe
     - updateMe
     - createThread
+    - getThread

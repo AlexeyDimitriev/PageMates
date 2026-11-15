@@ -26,6 +26,9 @@ func NewHandler(api *handlers.API, tokens application.TokenVerifier, logger *slo
 		},
 	})
 	return generated.HandlerWithOptions(strict, generated.StdHTTPServerOptions{
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			handlers.WriteError(w, http.StatusBadRequest, handlers.NewError(generated.INVALIDARGUMENT, "Некорректный параметр запроса."))
+		},
 		BaseURL:     "/api/v1",
 		BaseRouter:  mux,
 		Middlewares: []generated.MiddlewareFunc{handlers.ValidateRequestBody, handlers.Authenticate(tokens)},
