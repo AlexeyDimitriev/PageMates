@@ -12,3 +12,5 @@ output-options:
     - login
     - getMe
     - updateMe
+    - createThread
+    - getThread

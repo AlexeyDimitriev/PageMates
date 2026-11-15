@@ -26,10 +26,10 @@ func TestUserMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	if results, err := provider.Up(ctx); err != nil || len(results) != 0 {
+	if results, err := provider.UpTo(ctx, 1); err != nil || len(results) != 0 {
 		t.Fatalf("repeated migration: results=%v error=%v", results, err)
 	}
 	db = db.WithContext(ctx)
@@ -82,10 +82,63 @@ func TestUserMigration(t *testing.T) {
 	if table != nil {
 		t.Fatal("users table remains after rollback")
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.First(&persistence.User{}, "id = ?", user.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("expected empty table after reapplying migration, got %v", err)
+	}
+}
+
+func TestThreadMigration(t *testing.T) {
+	db := testutil.NewPostgres(t)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := migrations.NewProvider(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	user := persistence.User{Login: "reader", DisplayName: "Reader", PasswordHash: "test-hash"}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name            string
+		author          uuid.UUID
+		total, required int
+		code            string
+	}{
+		{"unknown author", uuid.New(), 100, 50, "23503"},
+		{"zero total", user.ID, 0, 0, "23514"},
+		{"negative threshold", user.ID, 100, -1, "23514"},
+		{"threshold exceeds total", user.ID, 100, 101, "23514"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := persistence.Thread{AuthorID: tc.author, BookTitle: "Book", BookAuthor: "Author", Title: "Title", Body: "Body", TotalPages: tc.total, RequiredPages: tc.required}
+			var pgErr *pgconn.PgError
+			if err := db.Create(&row).Error; !errors.As(err, &pgErr) || pgErr.Code != tc.code {
+				t.Fatalf("expected %s, got %v", tc.code, err)
+			}
+		})
+	}
+	if _, err := provider.Down(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if db.Migrator().HasTable(&persistence.Thread{}) {
+		t.Fatal("threads table remains after rollback")
+	}
+	if err := db.First(&persistence.User{}, "id = ?", user.ID).Error; err != nil {
+		t.Fatalf("rollback affected users: %v", err)
+	}
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !db.Migrator().HasTable(&persistence.Thread{}) {
+		t.Fatal("threads table missing after reapplying migration")
 	}
 }

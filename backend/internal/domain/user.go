@@ -20,3 +20,7 @@ type ProfileChanges struct {
 	AvatarURL   *string
 	AvatarSet   bool
 }
+
+func (u User) HasPremium(at time.Time) bool {
+	return u.PremiumUntil != nil && u.PremiumUntil.After(at)
+}
