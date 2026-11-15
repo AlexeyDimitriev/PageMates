@@ -118,6 +118,26 @@ type AvatarUrl = string
 // Bio defines model for Bio.
 type Bio = string
 
+// BookAuthor defines model for BookAuthor.
+type BookAuthor = string
+
+// BookTitle defines model for BookTitle.
+type BookTitle = string
+
+// CreateThreadRequest Клиент передаёт исходные числа страниц, а не процент. required_pages не должен превышать total_pages. Для всей книги клиент передаёт одинаковые значения этих полей.
+type CreateThreadRequest struct {
+	Body       MessageBody `json:"body"`
+	BookAuthor BookAuthor  `json:"book_author"`
+	BookTitle  BookTitle   `json:"book_title"`
+
+	// RequiredPages Необходимое количество прочитанных страниц. Не превышает total_pages. Ноль означает обсуждение без спойлеров, равенство total_pages — обсуждение всей книги. Связь полей проверяется сервером.
+	RequiredPages RequiredPages `json:"required_pages"`
+	Title         ThreadTitle   `json:"title"`
+
+	// TotalPages Общее количество страниц в экземпляре книги создателя треда.
+	TotalPages TotalPages `json:"total_pages"`
+}
+
 // DisplayName defines model for DisplayName.
 type DisplayName = string
 
@@ -155,6 +175,9 @@ type LoginRequest struct {
 	Password *string `json:"password,omitempty"`
 }
 
+// MessageBody defines model for MessageBody.
+type MessageBody = string
+
 // Password Пароль передаётся без обрезки пробелов или изменения регистра и никогда не возвращается в ответах.
 type Password = string
 
@@ -186,6 +209,9 @@ type RegisterRequest struct {
 	Password *Password `json:"password,omitempty"`
 }
 
+// RequiredPages Необходимое количество прочитанных страниц. Не превышает total_pages. Ноль означает обсуждение без спойлеров, равенство total_pages — обсуждение всей книги. Связь полей проверяется сервером.
+type RequiredPages = int
+
 // SelfProfile defines model for SelfProfile.
 type SelfProfile struct {
 	// AvatarUrl HTTPS URL изображения. null означает отсутствие аватара.
@@ -205,8 +231,67 @@ type SelfProfile struct {
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
+// Thread defines model for Thread.
+type Thread struct {
+	Author     UserSummary `json:"author"`
+	Body       MessageBody `json:"body"`
+	BookAuthor BookAuthor  `json:"book_author"`
+	BookTitle  BookTitle   `json:"book_title"`
+
+	// CreatedAt Метка времени RFC 3339 с часовым поясом; сервер возвращает UTC.
+	CreatedAt           Timestamp `json:"created_at"`
+	Id                  Id        `json:"id"`
+	IsFollowedDirectly  bool      `json:"is_followed_directly"`
+	IsFollowedViaAuthor bool      `json:"is_followed_via_author"`
+
+	// RequiredPages Необходимое количество прочитанных страниц. Не превышает total_pages. Ноль означает обсуждение без спойлеров, равенство total_pages — обсуждение всей книги. Связь полей проверяется сервером.
+	RequiredPages RequiredPages `json:"required_pages"`
+
+	// SpoilerLevel Вычисляемый процент required_pages / total_pages * 100. Предназначен для отображения; доступность проверяется по исходным значениям без предварительного округления.
+	SpoilerLevel *float32    `json:"spoiler_level,omitempty"`
+	Title        ThreadTitle `json:"title"`
+
+	// TotalPages Общее количество страниц в экземпляре книги создателя треда.
+	TotalPages TotalPages `json:"total_pages"`
+
+	// UpdatedAt Метка времени RFC 3339 с часовым поясом; сервер возвращает UTC.
+	UpdatedAt Timestamp `json:"updated_at"`
+}
+
+// ThreadSummary defines model for ThreadSummary.
+type ThreadSummary struct {
+	Author     UserSummary `json:"author"`
+	BookAuthor BookAuthor  `json:"book_author"`
+	BookTitle  BookTitle   `json:"book_title"`
+
+	// CreatedAt Метка времени RFC 3339 с часовым поясом; сервер возвращает UTC.
+	CreatedAt           Timestamp `json:"created_at"`
+	Id                  Id        `json:"id"`
+	IsFollowedDirectly  bool      `json:"is_followed_directly"`
+	IsFollowedViaAuthor bool      `json:"is_followed_via_author"`
+
+	// RequiredPages Необходимое количество прочитанных страниц. Не превышает total_pages. Ноль означает обсуждение без спойлеров, равенство total_pages — обсуждение всей книги. Связь полей проверяется сервером.
+	RequiredPages RequiredPages `json:"required_pages"`
+
+	// SpoilerLevel Вычисляемый процент required_pages / total_pages * 100. Предназначен для отображения; доступность проверяется по исходным значениям без предварительного округления.
+	SpoilerLevel *float32    `json:"spoiler_level,omitempty"`
+	Title        ThreadTitle `json:"title"`
+
+	// TotalPages Общее количество страниц в экземпляре книги создателя треда.
+	TotalPages TotalPages `json:"total_pages"`
+
+	// UpdatedAt Метка времени RFC 3339 с часовым поясом; сервер возвращает UTC.
+	UpdatedAt Timestamp `json:"updated_at"`
+}
+
+// ThreadTitle defines model for ThreadTitle.
+type ThreadTitle = string
+
 // Timestamp Метка времени RFC 3339 с часовым поясом; сервер возвращает UTC.
 type Timestamp = time.Time
+
+// TotalPages Общее количество страниц в экземпляре книги создателя треда.
+type TotalPages = int
 
 // UpdateProfileRequest Пропущенные поля сохраняют значения. null очищает аватар, пустая строка очищает bio.
 type UpdateProfileRequest struct {
@@ -236,6 +321,9 @@ type InvalidCredentials = Error
 // LoginTaken defines model for LoginTaken.
 type LoginTaken = Error
 
+// PremiumRequired defines model for PremiumRequired.
+type PremiumRequired = Error
+
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = Error
 
@@ -251,6 +339,9 @@ type RegisterJSONRequestBody = RegisterRequest
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateProfileRequest
 
+// CreateThreadJSONRequestBody defines body for CreateThread for application/json ContentType.
+type CreateThreadJSONRequestBody = CreateThreadRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// Login Войти
@@ -265,6 +356,9 @@ type ServerInterface interface {
 	// UpdateMe Изменить свой профиль
 	// (PATCH /me)
 	UpdateMe(w http.ResponseWriter, r *http.Request)
+	// CreateThread Создать обсуждение
+	// (POST /threads)
+	CreateThread(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -323,6 +417,20 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateThread operation middleware
+func (siw *ServerInterfaceWrapper) CreateThread(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateThread(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -456,6 +564,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/login", wrapper.Login)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/me", wrapper.UpdateMe)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/threads", wrapper.CreateThread)
 
 	return m
 }
@@ -467,6 +576,8 @@ type InternalErrorJSONResponse Error
 type InvalidCredentialsJSONResponse Error
 
 type LoginTakenJSONResponse Error
+
+type PremiumRequiredJSONResponse Error
 
 type UnauthorizedResponseHeaders struct {
 	WWWAuthenticate *string
@@ -792,6 +903,111 @@ func (response UpdateMe500JSONResponse) VisitUpdateMeResponse(w http.ResponseWri
 	return err
 }
 
+type CreateThreadRequestObject struct {
+	Body *CreateThreadJSONRequestBody
+}
+
+type CreateThreadResponseObject interface {
+	VisitCreateThreadResponse(w http.ResponseWriter) error
+}
+
+type CreateThread201ResponseHeaders struct {
+	Location *string
+}
+
+type CreateThread201JSONResponse struct {
+	Body    Thread
+	Headers CreateThread201ResponseHeaders
+}
+
+func (response CreateThread201JSONResponse) VisitCreateThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		w.Header().Set("Location", fmt.Sprint(*response.Headers.Location))
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateThread400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateThread400JSONResponse) VisitCreateThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateThread401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateThread401JSONResponse) VisitCreateThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateThread403JSONResponse struct{ PremiumRequiredJSONResponse }
+
+func (response CreateThread403JSONResponse) VisitCreateThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateThread422JSONResponse struct{ ValidationErrorJSONResponse }
+
+func (response CreateThread422JSONResponse) VisitCreateThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateThread500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response CreateThread500JSONResponse) VisitCreateThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// Login Войти
@@ -806,6 +1022,9 @@ type StrictServerInterface interface {
 	// UpdateMe Изменить свой профиль
 	// (PATCH /me)
 	UpdateMe(ctx context.Context, request UpdateMeRequestObject) (UpdateMeResponseObject, error)
+	// CreateThread Создать обсуждение
+	// (POST /threads)
+	CreateThread(ctx context.Context, request CreateThreadRequestObject) (CreateThreadResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -957,6 +1176,37 @@ func (sh *strictHandler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMeResponseObject); ok {
 		if err := validResponse.VisitUpdateMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateThread operation middleware
+func (sh *strictHandler) CreateThread(w http.ResponseWriter, r *http.Request) {
+	var request CreateThreadRequestObject
+
+	var body CreateThreadJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateThread(ctx, request.(CreateThreadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateThread")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateThreadResponseObject); ok {
+		if err := validResponse.VisitCreateThreadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

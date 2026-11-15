@@ -53,6 +53,7 @@ func run(logger *slog.Logger) error {
 		application.NewRegisterUser(users, passwords),
 		application.NewLoginUser(users, passwords, tokens),
 		application.NewProfile(users),
+		application.NewCreateThread(users, persistence.NewThreadRepository(db)),
 	)
 	server := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(api, tokens, logger))
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)

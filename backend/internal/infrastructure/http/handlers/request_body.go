@@ -27,6 +27,12 @@ func ValidateRequestBody(next http.Handler) http.Handler {
 			rules = map[string]bodyField{"login": {required: true}, "password": {required: true}}
 		case "PATCH /api/v1/me":
 			rules = map[string]bodyField{"display_name": {}, "bio": {}, "avatar_url": {nullable: true}}
+		case "POST /api/v1/threads":
+			rules = map[string]bodyField{
+				"book_title": {required: true}, "book_author": {required: true},
+				"title": {required: true}, "body": {required: true},
+				"total_pages": {required: true, integer: true}, "required_pages": {required: true, integer: true},
+			}
 		default:
 			next.ServeHTTP(w, r)
 			return
@@ -61,9 +67,9 @@ func ValidateRequestBody(next http.Handler) http.Handler {
 				continue
 			}
 			if rule.integer {
-				var age int
-				if err := json.Unmarshal(value, &age); err != nil {
-					fields = append(fields, generated.FieldError{Field: "body.age", Message: "Ожидается целое число."})
+				var number int
+				if err := json.Unmarshal(value, &number); err != nil {
+					fields = append(fields, generated.FieldError{Field: "body." + name, Message: "Ожидается целое число."})
 				}
 			} else {
 				var text string

@@ -8,4 +8,5 @@ var (
 	ErrUserNotFound       = errors.New("user not found")
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrUnauthorized       = errors.New("unauthorized")
+	ErrPremiumRequired    = errors.New("active premium subscription required")
 )
