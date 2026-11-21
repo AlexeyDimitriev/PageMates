@@ -34,8 +34,12 @@ func ValidateRequestBody(next http.Handler) http.Handler {
 				"total_pages": {required: true, integer: true}, "required_pages": {required: true, integer: true},
 			}
 		default:
-			next.ServeHTTP(w, r)
-			return
+			if r.Method == http.MethodPost && r.Pattern == "POST /api/v1/threads/{thread_id}/comments" {
+				rules = map[string]bodyField{"body": {required: true}}
+			} else {
+				next.ServeHTTP(w, r)
+				return
+			}
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64*1024))
 		if err != nil {

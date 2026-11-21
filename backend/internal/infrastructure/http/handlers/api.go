@@ -15,12 +15,13 @@ type API struct {
 	profile      *application.Profile
 	createThread *application.CreateThread
 	getThread    *application.GetThread
+	comments     *application.Comments
 }
 
 var _ generated.StrictServerInterface = (*API)(nil)
 
-func NewAPI(register *application.RegisterUser, login *application.LoginUser, profile *application.Profile, createThread *application.CreateThread, getThread *application.GetThread) *API {
-	return &API{register: register, login: login, profile: profile, createThread: createThread, getThread: getThread}
+func NewAPI(register *application.RegisterUser, login *application.LoginUser, profile *application.Profile, createThread *application.CreateThread, getThread *application.GetThread, comments *application.Comments) *API {
+	return &API{register: register, login: login, profile: profile, createThread: createThread, getThread: getThread, comments: comments}
 }
 
 func profileResponse(user domain.User) (generated.SelfProfile, error) {

@@ -49,12 +49,14 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	access := application.NewGetThread(users, persistence.NewThreadRepository(db))
 	api := handlers.NewAPI(
 		application.NewRegisterUser(users, passwords),
 		application.NewLoginUser(users, passwords, tokens),
 		application.NewProfile(users),
 		application.NewCreateThread(users, persistence.NewThreadRepository(db)),
-		application.NewGetThread(users, persistence.NewThreadRepository(db)),
+		access,
+		application.NewComments(access, users, persistence.NewCommentRepository(db), security.NewCommentCursors(cfg.AuthSecret)),
 	)
 	server := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(api, tokens, logger))
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)

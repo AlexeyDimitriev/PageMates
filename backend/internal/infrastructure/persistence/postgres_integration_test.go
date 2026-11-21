@@ -100,7 +100,7 @@ func TestThreadMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Up(t.Context()); err != nil {
+	if _, err := provider.UpTo(t.Context(), 2); err != nil {
 		t.Fatal(err)
 	}
 	user := persistence.User{Login: "reader", DisplayName: "Reader", PasswordHash: "test-hash"}
@@ -135,7 +135,7 @@ func TestThreadMigration(t *testing.T) {
 	if err := db.First(&persistence.User{}, "id = ?", user.ID).Error; err != nil {
 		t.Fatalf("rollback affected users: %v", err)
 	}
-	if _, err := provider.Up(t.Context()); err != nil {
+	if _, err := provider.UpTo(t.Context(), 2); err != nil {
 		t.Fatal(err)
 	}
 	if !db.Migrator().HasTable(&persistence.Thread{}) {
