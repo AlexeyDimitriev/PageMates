@@ -149,7 +149,15 @@ func newRegistrationServer(t *testing.T) (*httptest.Server, *gorm.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := handlers.NewAPI(application.NewRegisterUser(users, passwords), application.NewLoginUser(users, passwords, tokens), application.NewProfile(users), application.NewCreateThread(users, persistence.NewThreadRepository(db)), application.NewGetThread(users, persistence.NewThreadRepository(db)))
+	access := application.NewGetThread(users, persistence.NewThreadRepository(db))
+	api := handlers.NewAPI(
+		application.NewRegisterUser(users, passwords),
+		application.NewLoginUser(users, passwords, tokens),
+		application.NewProfile(users),
+		application.NewCreateThread(users, persistence.NewThreadRepository(db)),
+		access,
+		application.NewComments(access, users, persistence.NewCommentRepository(db), security.NewCommentCursors(testAuthSecret)),
+	)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := httptest.NewServer(httpserver.NewHandler(api, tokens, logger))
 	server.Client().Timeout = 10 * time.Second

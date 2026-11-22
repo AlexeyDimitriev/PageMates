@@ -3,6 +3,7 @@ package domain
 import "errors"
 
 var (
+	ErrInvalidCursor      = errors.New("invalid cursor")
 	ErrThreadNotFound     = errors.New("thread not found")
 	ErrSpoilerBlocked     = errors.New("thread blocked by spoiler protection")
 	ErrLoginTaken         = errors.New("login already taken")
