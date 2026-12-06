@@ -228,6 +228,15 @@ type Profile struct {
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
+// ReadingContext Прогресс для одной книги. Соответствие треду определяется по паре book_title и book_author после удаления крайних пробелов и приведения к нижнему регистру. Приблизительное совпадение названия не используется для переноса прогресса. Контекст не сохраняется.
+type ReadingContext struct {
+	BookAuthor BookAuthor `json:"book_author"`
+	BookTitle  BookTitle  `json:"book_title"`
+
+	// ReadingProgress Процент прочитанного в экземпляре книги читателя. Передаётся клиентом, не сохраняется на сервере. Достоверность прочтения не проверяется.
+	ReadingProgress ReadingProgress `json:"reading_progress"`
+}
+
 // ReadingProgress Процент прочитанного в экземпляре книги читателя. Передаётся клиентом, не сохраняется на сервере. Достоверность прочтения не проверяется.
 type ReadingProgress = float64
 
@@ -246,6 +255,26 @@ type RegisterRequest struct {
 
 // RequiredPages Необходимое количество прочитанных страниц. Не превышает total_pages. Ноль означает обсуждение без спойлеров, равенство total_pages — обсуждение всей книги. Связь полей проверяется сервером.
 type RequiredPages = int
+
+// SearchThreadsRequest defines model for SearchThreadsRequest.
+type SearchThreadsRequest struct {
+	AuthorId   *Id         `json:"author_id,omitempty"`
+	BookAuthor *BookAuthor `json:"book_author,omitempty"`
+	BookTitle  *BookTitle  `json:"book_title,omitempty"`
+
+	// Cursor Непрозрачный курсор из next_cursor предыдущего ответа. Клиент не разбирает и не изменяет его.
+	Cursor *Cursor `json:"cursor,omitempty"`
+
+	// FollowedOnly Только явно отслеживаемые треды и треды отслеживаемых авторов, без повторений.
+	FollowedOnly *bool     `json:"followed_only,omitempty"`
+	Limit        *PageSize `json:"limit,omitempty"`
+
+	// ReadingContexts Не более одного контекста для каждой нормализованной пары названия и автора. Дубликаты отклоняются с DUPLICATE_READING_CONTEXT. Для книги без контекста прогресс равен 0. При выключенной защите контексты не влияют на выдачу, но проходят валидацию.
+	ReadingContexts *[]ReadingContext `json:"reading_contexts,omitempty"`
+
+	// SpoilerProtection Включает правило защиты от спойлеров, описанное во введении к API. Настройка действует только для текущего запроса.
+	SpoilerProtection *SpoilerProtection `json:"spoiler_protection,omitempty"`
+}
 
 // SelfProfile defines model for SelfProfile.
 type SelfProfile struct {
@@ -294,6 +323,12 @@ type Thread struct {
 
 	// UpdatedAt Метка времени RFC 3339 с часовым поясом; сервер возвращает UTC.
 	UpdatedAt Timestamp `json:"updated_at"`
+}
+
+// ThreadPage next_cursor равен null на последней странице. Число элементов не превышает запрошенный limit.
+type ThreadPage struct {
+	Items      []ThreadSummary           `json:"items"`
+	NextCursor nullable.Nullable[Cursor] `json:"next_cursor"`
 }
 
 // ThreadSummary defines model for ThreadSummary.
@@ -427,6 +462,9 @@ type UpdateMeJSONRequestBody = UpdateProfileRequest
 // CreateThreadJSONRequestBody defines body for CreateThread for application/json ContentType.
 type CreateThreadJSONRequestBody = CreateThreadRequest
 
+// SearchThreadsJSONRequestBody defines body for SearchThreads for application/json ContentType.
+type SearchThreadsJSONRequestBody = SearchThreadsRequest
+
 // CreateCommentJSONRequestBody defines body for CreateComment for application/json ContentType.
 type CreateCommentJSONRequestBody = CreateCommentRequest
 
@@ -447,6 +485,9 @@ type ServerInterface interface {
 	// CreateThread Создать обсуждение
 	// (POST /threads)
 	CreateThread(w http.ResponseWriter, r *http.Request)
+	// SearchThreads Найти доступные обсуждения
+	// (POST /threads/search)
+	SearchThreads(w http.ResponseWriter, r *http.Request)
 	// GetThread Получить обсуждение
 	// (GET /threads/{thread_id})
 	GetThread(w http.ResponseWriter, r *http.Request, threadId ThreadId, params GetThreadParams)
@@ -528,6 +569,20 @@ func (siw *ServerInterfaceWrapper) CreateThread(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateThread(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SearchThreads operation middleware
+func (siw *ServerInterfaceWrapper) SearchThreads(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchThreads(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -852,6 +907,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/login", wrapper.Login)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/me", wrapper.UpdateMe)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/threads/search", wrapper.SearchThreads)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/threads", wrapper.CreateThread)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/threads/{thread_id}", wrapper.GetThread)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/threads/{thread_id}/comments", wrapper.ListComments)
@@ -1303,6 +1359,87 @@ func (response CreateThread500JSONResponse) VisitCreateThreadResponse(w http.Res
 	return err
 }
 
+type SearchThreadsRequestObject struct {
+	Body *SearchThreadsJSONRequestBody
+}
+
+type SearchThreadsResponseObject interface {
+	VisitSearchThreadsResponse(w http.ResponseWriter) error
+}
+
+type SearchThreads200JSONResponse ThreadPage
+
+func (response SearchThreads200JSONResponse) VisitSearchThreadsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchThreads400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response SearchThreads400JSONResponse) VisitSearchThreadsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchThreads401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response SearchThreads401JSONResponse) VisitSearchThreadsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchThreads422JSONResponse struct{ ValidationErrorJSONResponse }
+
+func (response SearchThreads422JSONResponse) VisitSearchThreadsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchThreads500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response SearchThreads500JSONResponse) VisitSearchThreadsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetThreadRequestObject struct {
 	ThreadId ThreadId `json:"thread_id"`
 	Params   GetThreadParams
@@ -1623,6 +1760,9 @@ type StrictServerInterface interface {
 	// CreateThread Создать обсуждение
 	// (POST /threads)
 	CreateThread(ctx context.Context, request CreateThreadRequestObject) (CreateThreadResponseObject, error)
+	// SearchThreads Найти доступные обсуждения
+	// (POST /threads/search)
+	SearchThreads(ctx context.Context, request SearchThreadsRequestObject) (SearchThreadsResponseObject, error)
 	// GetThread Получить обсуждение
 	// (GET /threads/{thread_id})
 	GetThread(ctx context.Context, request GetThreadRequestObject) (GetThreadResponseObject, error)
@@ -1814,6 +1954,37 @@ func (sh *strictHandler) CreateThread(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateThreadResponseObject); ok {
 		if err := validResponse.VisitCreateThreadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SearchThreads operation middleware
+func (sh *strictHandler) SearchThreads(w http.ResponseWriter, r *http.Request) {
+	var request SearchThreadsRequestObject
+
+	var body SearchThreadsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SearchThreads(ctx, request.(SearchThreadsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SearchThreads")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SearchThreadsResponseObject); ok {
+		if err := validResponse.VisitSearchThreadsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -57,6 +57,7 @@ func run(logger *slog.Logger) error {
 		application.NewCreateThread(users, persistence.NewThreadRepository(db)),
 		access,
 		application.NewComments(access, users, persistence.NewCommentRepository(db), security.NewCommentCursors(cfg.AuthSecret)),
+		application.NewSearchThreads(users, persistence.NewThreadRepository(db), security.NewSearchCursors(cfg.AuthSecret)),
 	)
 	server := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(api, tokens, logger))
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
