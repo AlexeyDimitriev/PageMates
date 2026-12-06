@@ -10,18 +10,19 @@ import (
 )
 
 type API struct {
-	register     *application.RegisterUser
-	login        *application.LoginUser
-	profile      *application.Profile
-	createThread *application.CreateThread
-	getThread    *application.GetThread
-	comments     *application.Comments
+	register      *application.RegisterUser
+	login         *application.LoginUser
+	profile       *application.Profile
+	createThread  *application.CreateThread
+	getThread     *application.GetThread
+	comments      *application.Comments
+	searchThreads *application.SearchThreads
 }
 
 var _ generated.StrictServerInterface = (*API)(nil)
 
-func NewAPI(register *application.RegisterUser, login *application.LoginUser, profile *application.Profile, createThread *application.CreateThread, getThread *application.GetThread, comments *application.Comments) *API {
-	return &API{register: register, login: login, profile: profile, createThread: createThread, getThread: getThread, comments: comments}
+func NewAPI(register *application.RegisterUser, login *application.LoginUser, profile *application.Profile, createThread *application.CreateThread, getThread *application.GetThread, comments *application.Comments, searchThreads *application.SearchThreads) *API {
+	return &API{register: register, login: login, profile: profile, createThread: createThread, getThread: getThread, comments: comments, searchThreads: searchThreads}
 }
 
 func profileResponse(user domain.User) (generated.SelfProfile, error) {

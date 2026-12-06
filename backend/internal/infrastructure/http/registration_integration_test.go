@@ -157,6 +157,7 @@ func newRegistrationServer(t *testing.T) (*httptest.Server, *gorm.DB) {
 		application.NewCreateThread(users, persistence.NewThreadRepository(db)),
 		access,
 		application.NewComments(access, users, persistence.NewCommentRepository(db), security.NewCommentCursors(testAuthSecret)),
+		application.NewSearchThreads(users, persistence.NewThreadRepository(db), security.NewSearchCursors(testAuthSecret)),
 	)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := httptest.NewServer(httpserver.NewHandler(api, tokens, logger))

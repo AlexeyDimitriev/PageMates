@@ -23,7 +23,7 @@ func TestCommentMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Up(t.Context()); err != nil {
+	if _, err := provider.UpTo(t.Context(), 3); err != nil {
 		t.Fatal(err)
 	}
 	user := persistence.User{Login: "reader", DisplayName: "Reader", PasswordHash: "test-hash"}
@@ -59,7 +59,7 @@ func TestCommentMigration(t *testing.T) {
 	if err := db.First(&persistence.Thread{}, "id = ?", thread.ID).Error; err != nil {
 		t.Fatalf("rollback affected thread: %v", err)
 	}
-	if _, err := provider.Up(t.Context()); err != nil {
+	if _, err := provider.UpTo(t.Context(), 3); err != nil {
 		t.Fatal(err)
 	}
 	if !db.Migrator().HasTable(&persistence.Comment{}) {

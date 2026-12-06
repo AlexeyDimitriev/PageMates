@@ -16,3 +16,4 @@ output-options:
     - getThread
     - createComment
     - listComments
+    - searchThreads
