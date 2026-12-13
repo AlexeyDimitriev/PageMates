@@ -1,3 +1,11 @@
+x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME:-pagemates}-backend:local
+  build:
+    context: .
+  environment: &backend-environment
+    DATABASE_URL: postgres://pagemates@postgres:5432/pagemates?sslmode=disable
+    PGPASSWORD: ${POSTGRES_PASSWORD:-pagemates_dev}
+
 services:
   postgres:
     image: postgres:16.16-bookworm
@@ -14,6 +22,35 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+
+  migrate:
+    <<: *backend
+    command: ["/app/migrate", "up"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-environment
+      HTTP_ADDR: :8080
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      AUTH_TOKEN_TTL: ${AUTH_TOKEN_TTL:-24h}
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-10s}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    stop_grace_period: 30s
 
 volumes:
   postgres_data:
