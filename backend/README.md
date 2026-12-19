@@ -9,13 +9,17 @@ HTTP-сервис на Go 1.25.0+. Реализованы регистрация
 
 ## Подготовка окружения
 
-Все команды выполняются из каталога `backend`. При первом запуске создайте
-локальный файл окружения:
+Все команды выполняются из каталога `backend`. HTTP-примеры используют порт
+8080; если вы изменили `API_PORT` или порт в `HTTP_ADDR`, замените его в URL.
+При первом запуске создайте локальный файл окружения:
 
 ```bash
 cp .env.example .env
 printf 'AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
 ```
+
+Не оставляйте `AUTH_SECRET` пустым: без секрета длиной хотя бы 32 байта API
+завершится при запуске.
 
 Секрет генерируется один раз и сохраняется в локальном `.env`, который
 не попадает в Git. Если файл уже создан, добавьте только строку с секретом.
@@ -151,7 +155,12 @@ go run ./cmd/migrate down
 ```bash
 curl -i http://localhost:8080/api/v1/auth/register \
   -H 'Content-Type: application/json' \
-  -d '{"login":"anna","password":"reader-example-2026","display_name":"Анна","age":25}'
+  -d '{
+    "login": "anna",
+    "password": "reader-example-2026",
+    "display_name": "Анна",
+    "age": 25
+  }'
 ```
 
 Успешный ответ: `201 Created`, профиль пользователя и заголовок
@@ -182,23 +191,33 @@ curl -i http://localhost:8080/api/v1/auth/register \
 ```bash
 curl -s http://localhost:8080/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"login":"anna","password":"reader-example-2026"}'
+  -d '{
+    "login": "anna",
+    "password": "reader-example-2026"
+  }'
 ```
 
 Ответ содержит `access_token`, `token_type: Bearer` и `expires_in` в секундах.
 Логин нормализуется так же, как при регистрации. Неверный пароль и неизвестный
 логин возвращают одинаковый ответ `401 INVALID_CREDENTIALS`.
 
-Подставьте выданный токен в переменную `TOKEN`:
+Скопируйте значение `access_token` из ответа в переменную `TOKEN`
+в том же терминале, где будете выполнять остальные запросы:
 
 ```bash
+TOKEN='вставьте access_token из ответа входа'
+
 curl -s http://localhost:8080/api/v1/me \
   -H "Authorization: Bearer $TOKEN"
 
 curl -s -X PATCH http://localhost:8080/api/v1/me \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"display_name":"Анна","bio":"Читаю классику.","avatar_url":"https://example.com/avatar.png"}'
+  -d '{
+    "display_name": "Анна",
+    "bio": "Читаю классику.",
+    "avatar_url": "https://example.com/avatar.png"
+  }'
 ```
 
 `PATCH /me` меняет только переданные поля. `avatar_url: null` удаляет аватар,
@@ -231,7 +250,14 @@ docker compose exec postgres psql -U pagemates -d pagemates -c "UPDATE users SET
 curl -i http://localhost:8080/api/v1/threads \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"book_title":"Дюна","book_author":"Фрэнк Герберт","title":"Первая встреча","body":"Обсудим героев","total_pages":500,"required_pages":300}'
+  -d '{
+    "book_title": "Дюна",
+    "book_author": "Фрэнк Герберт",
+    "title": "Первая встреча",
+    "body": "Обсудим героев",
+    "total_pages": 500,
+    "required_pages": 300
+  }'
 ```
 
 Ответ `201` содержит обсуждение и `Location: /api/v1/threads/{id}`.
@@ -244,8 +270,13 @@ curl -i http://localhost:8080/api/v1/threads \
 
 ## Чтение обсуждения
 
+Скопируйте `id` из ответа создания обсуждения в `THREAD_ID`. UUID ниже — пример,
+его нужно заменить на ID существующего обсуждения:
+
 ```bash
-curl -i "http://localhost:8080/api/v1/threads/$THREAD_ID?reading_progress=65" \
+THREAD_ID='33333333-3333-4333-8333-333333333333'
+
+curl -i "http://localhost:8080/api/v1/threads/$THREAD_ID?reading_progress=65&spoiler_protection=true" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -275,12 +306,14 @@ Premium. По умолчанию защита включена, а прогре�
 При `403 SPOILER_BLOCKED` комментарий не сохраняется и содержимое не выдаётся.
 
 ```bash
-curl -i "http://localhost:8080/api/v1/threads/$THREAD_ID/comments?reading_progress=65" \
+curl -i "http://localhost:8080/api/v1/threads/$THREAD_ID/comments?reading_progress=65&spoiler_protection=true" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"body":"Мне понравилась атмосфера."}'
+  -d '{
+    "body": "Мне понравилась атмосфера."
+  }'
 
-curl -s "http://localhost:8080/api/v1/threads/$THREAD_ID/comments?reading_progress=65&limit=20" \
+curl -s "http://localhost:8080/api/v1/threads/$THREAD_ID/comments?reading_progress=65&spoiler_protection=true&limit=20" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -292,6 +325,20 @@ curl -s "http://localhost:8080/api/v1/threads/$THREAD_ID/comments?reading_progre
 
 Для следующей страницы передайте `next_cursor` в query-параметре `cursor`,
 сохранив тред, пользователя, размер страницы, прогресс и настройку защиты.
+Например, для продолжения списка из примера выше:
+
+```bash
+CURSOR='вставьте next_cursor из предыдущего ответа'
+
+curl -sG "http://localhost:8080/api/v1/threads/$THREAD_ID/comments" \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode 'reading_progress=65' \
+  --data-urlencode 'spoiler_protection=true' \
+  --data-urlencode 'limit=20' \
+  --data-urlencode "cursor=$CURSOR"
+```
+
+Если `next_cursor` равен `null`, следующей страницы нет и запрос делать не нужно.
 Курсор действует 24 часа с начала просмотра, подписывается ключом, полученным
 из `AUTH_SECRET`. Смена секрета делает старые курсоры недействительными.
 Повреждённый, просроченный или несовместимый курсор возвращает
@@ -308,7 +355,21 @@ curl -s "http://localhost:8080/api/v1/threads/$THREAD_ID/comments?reading_progre
 curl -s http://localhost:8080/api/v1/threads/search \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"book_title":"Дюна","book_author":"Фрэнк Герберт","reading_contexts":[{"book_title":"Дюна","book_author":"Фрэнк Герберт","reading_progress":65}],"limit":20}'
+  -d '{
+    "book_title": "Дюна",
+    "book_author": "Фрэнк Герберт",
+    "author_id": "11111111-1111-4111-8111-111111111111",
+    "followed_only": false,
+    "spoiler_protection": true,
+    "reading_contexts": [
+      {
+        "book_title": "Дюна",
+        "book_author": "Фрэнк Герберт",
+        "reading_progress": 65
+      }
+    ],
+    "limit": 20
+  }'
 ```
 
 Все фильтры применяются совместно. `book_author` ищет точное совпадение писателя,
@@ -330,6 +391,10 @@ curl -s http://localhost:8080/api/v1/threads/search \
 и сохраните фильтры, контексты, размер страницы и настройку защиты. Порядок
 контекстов не влияет на продолжение. Курсор подписан, привязан к пользователю
 и действует 24 часа; смена параметров требует начать поиск без курсора.
+В первый запрос поле `cursor` не добавляется. Если ответ содержит непустой
+`next_cursor`, добавьте в тот же JSON поле `"cursor": "полученный next_cursor"`.
+При `next_cursor: null` загрузка закончена. В поиске курсор передаётся в JSON,
+а в списке комментариев — в query-параметре.
 
 Миграция `04_thread_search.sql` устанавливает `pg_trgm` в схему `public` и создаёт
 индексы поиска. Пользователю миграций нужно право установки расширения;
